@@ -27,7 +27,7 @@ function setFailed(message: string | Error): void {
  * @example
  * await run();
  */
-export async function run(): Promise<void> {
+export async function runCheck(): Promise<void> {
   try {
     info(
       'action-runner-common: no owned stages yet — composite handles everything.',
