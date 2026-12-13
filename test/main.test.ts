@@ -3,8 +3,10 @@
  */
 import { expect, test } from '@jest/globals';
 
-test('the main entrypoint module can be imported and awaited', async () => {
-  // noinspection ES6PreferShortImport
-  const entrypoint = await import('../src/main.js');
-  await expect(entrypoint.default).resolves.toBeUndefined();
+describe('main entrypoint', () => {
+  test('the main entrypoint module can be imported and awaited', async () => {
+    // noinspection ES6PreferShortImport
+    const entrypoint = await import('../src/main.js');
+    await expect(entrypoint.default).resolves.toBeUndefined();
+  });
 });
