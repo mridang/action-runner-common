@@ -45,6 +45,29 @@ inputs:
     required: false
     default: 'true'
 
+  cache-paths:
+    description: >
+      Newline-separated list of extra directories to cache, for example
+      ~/.gradle and ~/.m2/repository. A leading ~ is expanded to the home
+      directory. Empty by default, which skips the step. A directory that
+      does not exist is skipped, and a failed restore or save never fails
+      the job.
+    required: false
+    default: ''
+  cache-key-files:
+    description: >
+      Comma- or newline-separated list of globs, for example
+      "**/build.gradle*, **/gradle.properties, **/pom.xml". The contents of
+      the matching files are hashed into the cache-paths key. Restore keys
+      fall back to the same key without this hash.
+    required: false
+    default: ''
+  cache-paths-read-only:
+    description: >
+      If "true", restore the cache-paths cache but do not save it.
+    required: false
+    default: 'false'
+
   docker-cache:
     description: >
       Enable Docker image caching. Set to "false" to skip entirely.
@@ -112,6 +135,16 @@ runs:
           !~/.cache/go-build
           !~/.cache/golangci-lint
         key: runner-common-cache-${{ runner.os }}
+
+    - name: Cache extra paths
+      if: ${{ inputs.cache-paths != '' }}
+      # Referenced by full repo path for the same reason as the Docker
+      # cache stage below.
+      uses: mridang/action-runner-common/stages/path-cache@v1
+      with:
+        paths: ${{ inputs.cache-paths }}
+        key-files: ${{ inputs.cache-key-files }}
+        read-only: ${{ inputs.cache-paths-read-only }}
 
     - name: Resolve Docker cache key
       if: ${{ inputs.docker-cache == 'true' }}
