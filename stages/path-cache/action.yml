@@ -1,0 +1,35 @@
+name: Path cache (internal)
+
+description: >
+  Internal stage of mridang/action-runner-common. Restores and saves a
+  list of directories (for example ~/.gradle and ~/.m2/repository) through
+  @actions/cache. Intended to be called only by the root composite — its
+  inputs are not part of the action's public contract.
+
+inputs:
+  paths:
+    description: >
+      Newline-separated list of directories to cache. A leading ~ is
+      expanded to the home directory.
+    required: true
+  key-files:
+    description: >
+      Comma- or newline-separated list of globs whose contents are hashed
+      into the cache key.
+    required: false
+    default: ''
+  read-only:
+    description: >
+      If "true", restore the cache but do not save it.
+    required: false
+    default: 'false'
+
+outputs:
+  cache-hit:
+    description: '"true" if the cache was restored on the primary key.'
+
+runs:
+  using: node24
+  main: dist/main.cjs
+  post: dist/post.cjs
+  post-if: success()

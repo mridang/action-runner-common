@@ -1,6 +1,6 @@
 /**
  * @file Rollup configuration that bundles the action entrypoints into CommonJS
- * files under dist/ and stages/docker-cache/dist/.
+ * files under dist/, stages/docker-cache/dist/ and stages/path-cache/dist/.
  */
 import path from 'node:path';
 import { readFile } from 'node:fs/promises';
@@ -136,6 +136,16 @@ const buildConfigs = (configOverrides = {}) => [
   makeConfig(
     'stages/docker-cache/src/post.ts',
     'stages/docker-cache/dist/post.cjs',
+    configOverrides,
+  ),
+  makeConfig(
+    'stages/path-cache/src/main.ts',
+    'stages/path-cache/dist/main.cjs',
+    configOverrides,
+  ),
+  makeConfig(
+    'stages/path-cache/src/post.ts',
+    'stages/path-cache/dist/post.cjs',
     configOverrides,
   ),
 ];
