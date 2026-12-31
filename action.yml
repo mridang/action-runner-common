@@ -176,7 +176,7 @@ runs:
       if: ${{ inputs.generic-cache == 'true' }}
       # Referenced by full repo path for the same reason as the Docker
       # cache stage below.
-      uses: mridang/action-runner-common/stages/path-cache@v1
+      uses: mridang/action-runner-common/stages/path-cache@claude/generic-exclude-claimed-proof
       with:
         name: generic
         paths: |
@@ -194,7 +194,7 @@ runs:
       if: ${{ inputs.cache-paths != '' || inputs.caches != '' }}
       # Referenced by full repo path for the same reason as the Docker
       # cache stage below.
-      uses: mridang/action-runner-common/stages/path-cache@v1
+      uses: mridang/action-runner-common/stages/path-cache@claude/generic-exclude-claimed-proof
       with:
         paths: ${{ inputs.cache-paths }}
         key-files: ${{ inputs.cache-key-files }}
@@ -205,7 +205,7 @@ runs:
       # Only a group that sets save-on-failure needs this stage, because a
       # post step that runs on success cannot also run when the job fails.
       if: ${{ contains(inputs.caches, 'save-on-failure') }}
-      uses: mridang/action-runner-common/stages/path-cache-always@v1
+      uses: mridang/action-runner-common/stages/path-cache-always@claude/generic-exclude-claimed-proof
       with:
         groups: ${{ steps.path-cache.outputs.groups }}
 
@@ -238,7 +238,7 @@ runs:
       # to the same floating major tag this action publishes under. The
       # release workflow updates `v1` after every release, so the sub-
       # action always tracks the same major as the root.
-      uses: mridang/action-runner-common/stages/docker-cache@v1
+      uses: mridang/action-runner-common/stages/docker-cache@claude/generic-exclude-claimed-proof
       with:
         key: ${{ steps.docker-cache-key.outputs.value }}
         read-only: ${{ inputs.docker-cache-read-only }}
