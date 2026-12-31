@@ -176,7 +176,7 @@ runs:
       if: ${{ inputs.generic-cache == 'true' }}
       # Referenced by full repo path for the same reason as the Docker
       # cache stage below.
-      uses: mridang/action-runner-common/stages/path-cache@v1
+      uses: mridang/action-runner-common/stages/path-cache@claude/cache-groups-proof
       with:
         name: generic
         paths: |
@@ -192,7 +192,7 @@ runs:
       if: ${{ inputs.cache-paths != '' || inputs.caches != '' }}
       # Referenced by full repo path for the same reason as the Docker
       # cache stage below.
-      uses: mridang/action-runner-common/stages/path-cache@v1
+      uses: mridang/action-runner-common/stages/path-cache@claude/cache-groups-proof
       with:
         paths: ${{ inputs.cache-paths }}
         key-files: ${{ inputs.cache-key-files }}
@@ -203,7 +203,7 @@ runs:
       # Only a group that sets save-on-failure needs this stage, because a
       # post step that runs on success cannot also run when the job fails.
       if: ${{ contains(inputs.caches, 'save-on-failure') }}
-      uses: mridang/action-runner-common/stages/path-cache-always@v1
+      uses: mridang/action-runner-common/stages/path-cache-always@claude/cache-groups-proof
       with:
         groups: ${{ steps.path-cache.outputs.groups }}
 

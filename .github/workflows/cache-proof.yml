@@ -1,0 +1,38 @@
+name: Cache proof
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/cache-groups-proof]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Runner Common Setup
+        id: setup
+        uses: mridang/action-runner-common@claude/cache-groups-proof
+        with:
+          harden-egress-policy: audit
+          docker-cache: 'false'
+          cache-paths: |
+            ~/proof-c/**
+            !~/proof-c/skip
+          cache-key-files: proof-key.txt
+          caches: |
+            - name: alpha
+              paths: [~/proof-a]
+              key-files: [proof-key.txt]
+            - name: beta
+              paths: [~/proof-b]
+              version: 2
+              save-on-failure: true
+      - name: Produce cache content
+        run: |
+          for d in ~/proof-a ~/proof-b ~/proof-c ~/.cache/proof-generic; do
+            if [ ! -e "$d" ]; then mkdir -p "$d"; head -c 2097152 /dev/urandom > "$d/blob"; fi
+          done
+          mkdir -p ~/proof-c/skip && echo x > ~/proof-c/skip/ignored
+      - name: Show hits
+        run: echo '${{ steps.setup.outputs.cache-hits }}'
