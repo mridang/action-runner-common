@@ -89835,6 +89835,22 @@ function buildGroupKeys(group, runnerOs, runnerArch, filesHash) {
     const extra = group.restoreKeys.filter((entry) => entry !== primary);
     return { primary, restore: [...new Set([...automatic, ...extra])] };
 }
+/**
+ * Lists the exclusions that keep one cache from holding what other groups
+ * already cache. Every include pattern of every group becomes an exclusion,
+ * so a directory is stored once, in the group that names it.
+ * @param legacy - The cache-paths inputs of the groups to leave out.
+ * @param caches - The caches input of the groups to leave out.
+ * @param home - The home directory.
+ * @returns Patterns that start with ! and have ~ expanded.
+ * @example
+ * claimedExclusions(legacy, '- name: go\n  paths: ~/.cache/go', '/home/runner');
+ */
+function claimedExclusions(legacy, caches, home) {
+    const { groups } = collectGroups(legacy, caches, home);
+    const includes = groups.flatMap((group) => group.paths.filter((entry) => !entry.startsWith('!')));
+    return Array.from(new Set(includes), (entry) => `!${entry}`);
+}
 
 /**
  * @file The restore and save logic of the path-cache stage. It takes the cache
@@ -89948,9 +89964,19 @@ async function writeTable(heading, header, rows) {
  */
 async function restoreMain() {
     try {
+        const exclusions = claimedExclusions({
+            name: 'claimed',
+            paths: getInput('claimed-paths'),
+            keyFiles: '',
+            readOnly: 'false',
+            key: '',
+            restoreKeys: '',
+            version: '1',
+            minSize: '',
+        }, getInput('claimed-caches'));
         const { groups, warnings } = collectGroups({
             name: getInput('name'),
-            paths: getInput('paths'),
+            paths: [getInput('paths'), ...exclusions].join('\n'),
             keyFiles: getInput('key-files'),
             readOnly: getInput('read-only'),
             key: getInput('key'),

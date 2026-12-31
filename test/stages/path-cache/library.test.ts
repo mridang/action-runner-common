@@ -192,3 +192,21 @@ describe('with files on disk', () => {
     expect(await totalSize([path.join(sub, 'gone')])).toBe(0);
   });
 });
+
+describe('expandPatterns() with an exclusion for another group', () => {
+  test('leaves out a directory that another group claims', async () => {
+    const root = await realpath(
+      await mkdtemp(path.join(os.tmpdir(), 'claimed-')),
+    );
+    await mkdir(path.join(root, 'go', 'mod'), { recursive: true });
+    await mkdir(path.join(root, 'tool'), { recursive: true });
+    await writeFile(path.join(root, 'go', 'mod', 'a.txt'), 'a');
+    await writeFile(path.join(root, 'tool', 'b.txt'), 'b');
+    const matched = await expandPatterns([root, `!${root}/go*`]);
+    await rm(root, { recursive: true, force: true });
+    expect(matched).toContain(path.join(root, 'tool', 'b.txt'));
+    expect(matched.some((entry) => entry.includes(`${path.sep}go`))).toBe(
+      false,
+    );
+  });
+});

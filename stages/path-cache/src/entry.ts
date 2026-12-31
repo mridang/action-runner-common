@@ -14,7 +14,7 @@ import {
   warning,
 } from '@actions/core';
 import { restoreCache, saveCache } from '@actions/cache';
-import { collectGroups } from './groups.js';
+import { claimedExclusions, collectGroups } from './groups.js';
 import { restoreGroups, saveGroups, describeError } from './run.js';
 import type { CacheGroup } from './groups.js';
 import type { CacheApi, Logger, RestoredGroup, SaveResult } from './run.js';
@@ -92,10 +92,23 @@ async function writeTable(
  */
 export async function restoreMain(): Promise<void> {
   try {
+    const exclusions = claimedExclusions(
+      {
+        name: 'claimed',
+        paths: getInput('claimed-paths'),
+        keyFiles: '',
+        readOnly: 'false',
+        key: '',
+        restoreKeys: '',
+        version: '1',
+        minSize: '',
+      },
+      getInput('claimed-caches'),
+    );
     const { groups, warnings } = collectGroups(
       {
         name: getInput('name'),
-        paths: getInput('paths'),
+        paths: [getInput('paths'), ...exclusions].join('\n'),
         keyFiles: getInput('key-files'),
         readOnly: getInput('read-only'),
         key: getInput('key'),

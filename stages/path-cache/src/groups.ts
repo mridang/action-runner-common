@@ -353,3 +353,26 @@ export function buildGroupKeys(
   const extra = group.restoreKeys.filter((entry) => entry !== primary);
   return { primary, restore: [...new Set([...automatic, ...extra])] };
 }
+
+/**
+ * Lists the exclusions that keep one cache from holding what other groups
+ * already cache. Every include pattern of every group becomes an exclusion,
+ * so a directory is stored once, in the group that names it.
+ * @param legacy - The cache-paths inputs of the groups to leave out.
+ * @param caches - The caches input of the groups to leave out.
+ * @param home - The home directory.
+ * @returns Patterns that start with ! and have ~ expanded.
+ * @example
+ * claimedExclusions(legacy, '- name: go\n  paths: ~/.cache/go', '/home/runner');
+ */
+export function claimedExclusions(
+  legacy: LegacyInputs,
+  caches: string,
+  home?: string,
+): string[] {
+  const { groups } = collectGroups(legacy, caches, home);
+  const includes = groups.flatMap((group) =>
+    group.paths.filter((entry) => !entry.startsWith('!')),
+  );
+  return Array.from(new Set(includes), (entry) => `!${entry}`);
+}

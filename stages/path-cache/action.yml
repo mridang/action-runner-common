@@ -34,6 +34,19 @@ inputs:
       save-on-failure.
     required: false
     default: ''
+  claimed-paths:
+    description: >
+      Paths of the cache-paths input of the root action. Everything they
+      include is left out of the group that paths makes, so that a directory
+      is stored once.
+    required: false
+    default: ''
+  claimed-caches:
+    description: >
+      The caches input of the root action. Everything its groups include is
+      left out of the group that paths makes.
+    required: false
+    default: ''
   name:
     description: Name of the group that paths makes.
     required: false
