@@ -9,13 +9,16 @@ description: >
 inputs:
   paths:
     description: >
-      Newline-separated list of directories to cache. A leading ~ is
-      expanded to the home directory.
-    required: true
+      Newline-separated list of path patterns to cache, for the group that
+      the legacy inputs make. A leading ~ is expanded to the home directory,
+      * and ** are globs, a bare directory means its contents and a leading
+      ! excludes. Empty means no such group.
+    required: false
+    default: ''
   key-files:
     description: >
       Comma- or newline-separated list of globs whose contents are hashed
-      into the cache key.
+      into the cache key. A leading ! excludes.
     required: false
     default: ''
   read-only:
@@ -24,9 +27,49 @@ inputs:
     required: false
     default: 'false'
 
+  caches:
+    description: >
+      A YAML list of named cache groups with the fields name, paths,
+      key-files, version, restore-keys, read-only, min-size and
+      save-on-failure.
+    required: false
+    default: ''
+  name:
+    description: Name of the group that paths makes.
+    required: false
+    default: default
+  key:
+    description: >
+      A complete primary key for the group that paths makes. Replaces the
+      generated key.
+    required: false
+    default: ''
+  restore-keys:
+    description: >
+      Comma- or newline-separated restore-key prefixes for the group that
+      paths makes.
+    required: false
+    default: ''
+  version:
+    description: Version of the group that paths makes.
+    required: false
+    default: '1'
+  min-size:
+    description: >
+      Minimum size, for example 1MiB, below which the group that paths makes
+      is not saved. Empty means no minimum.
+    required: false
+    default: ''
+
 outputs:
   cache-hit:
-    description: '"true" if the cache was restored on the primary key.'
+    description: '"true" if every group was restored on its primary key.'
+  cache-hits:
+    description: >
+      JSON map from group name to "exact", "partial" or "miss".
+  groups:
+    description: >
+      Internal. The restored groups, for the path-cache-always stage.
 
 runs:
   using: node24

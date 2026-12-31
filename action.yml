@@ -32,33 +32,41 @@ inputs:
 
   generic-cache:
     description: >
-      Enable a generic always-on cache over ~/.cache.
-      Tools that write to the default cache directory (pip, Cypress, gh CLI,
-      Helm, oras, others) get cross-run persistence for free. The Go build
-      cache (~/.cache/go-build) and the golangci-lint cache
+      Enable a generic cache over ~/.cache. Tools that write to the default
+      cache directory (pip, Cypress, gh CLI, Helm, oras, others) get
+      cross-run persistence for free. The Go build cache
+      (~/.cache/go-build) and the golangci-lint cache
       (~/.cache/golangci-lint) are excluded because actions/setup-go and
-      golangci-lint-action already cache them. The cache uses one fixed key
-      per runner OS, so it is saved once and never re-uploaded; delete the
-      cache to refresh it. On Linux and macOS runners XDG_CACHE_HOME is set
-      to ~/.cache so that tools honouring it write inside the cached path.
-      Set to "false" to skip.
+      golangci-lint-action already cache them. The key is
+      generic-<workflow>-<job>-<OS>-<arch>-<year-week>, so each job has its
+      own cache that refreshes weekly, with a prefix restore key. A cache
+      smaller than one MiB is never saved. On Linux and macOS runners
+      XDG_CACHE_HOME is set to ~/.cache so that tools honouring it write
+      inside the cached path. Set to "false" to skip.
     required: false
     default: 'true'
+  cache-version:
+    description: >
+      Version of the generic cache. Change it to start a new generic cache.
+    required: false
+    default: '1'
 
   cache-paths:
     description: >
-      Newline-separated list of extra directories to cache, for example
+      Newline-separated list of extra paths to cache, for example
       ~/.gradle and ~/.m2/repository. A leading ~ is expanded to the home
-      directory. Empty by default, which skips the step. A directory that
-      does not exist is skipped, and a failed restore or save never fails
-      the job.
+      directory, * and ** are globs, a bare directory means its contents
+      and a leading ! excludes, applied in order. Empty by default, which
+      skips the step. A path that matches nothing is skipped, and a failed
+      restore or save never fails the job. This is the cache group named
+      "default".
     required: false
     default: ''
   cache-key-files:
     description: >
       Comma- or newline-separated list of globs, for example
-      "**/build.gradle*, **/gradle.properties, **/pom.xml". The contents of
-      the matching files are hashed into the cache-paths key. Restore keys
+      "**/build.gradle*, **/gradle.properties, **/pom.xml". A leading ! excludes.
+      The contents of the matching files are hashed into the cache-paths key. Restore keys
       fall back to the same key without this hash.
     required: false
     default: ''
@@ -67,6 +75,18 @@ inputs:
       If "true", restore the cache-paths cache but do not save it.
     required: false
     default: 'false'
+
+  caches:
+    description: >
+      Optional named cache groups, as a YAML list. Each group has a name
+      (required, unique) and optional paths, key-files, version (default 1),
+      restore-keys, read-only (default false), min-size (default off) and
+      save-on-failure (default false). The key is
+      <name>-<OS>-<arch>-<hash of key-files>, or <name>-<OS>-<arch>-v<version>
+      without key files. Each group restores and saves on its own. Used
+      together with cache-paths, which is the group named "default".
+    required: false
+    default: ''
 
   docker-cache:
     description: >
@@ -106,6 +126,13 @@ inputs:
     required: false
     default: 'false'
 
+outputs:
+  cache-hits:
+    description: >
+      JSON map from cache group name to "exact", "partial" or "miss", for
+      the groups of cache-paths and caches.
+    value: ${{ steps.path-cache.outputs.cache-hits }}
+
 runs:
   using: composite
   steps:
@@ -126,18 +153,43 @@ runs:
       shell: bash
       run: echo "XDG_CACHE_HOME=$HOME/.cache" >> "$GITHUB_ENV"
 
+    - name: Resolve generic cache key
+      if: ${{ inputs.generic-cache == 'true' }}
+      id: generic-key
+      shell: bash
+      env:
+        WORKFLOW: ${{ github.workflow }}
+        JOB: ${{ github.job }}
+        OS: ${{ runner.os }}
+        ARCH: ${{ runner.arch }}
+        VERSION: ${{ inputs.cache-version }}
+      run: |
+        # The cache service rejects spaces and non-ASCII characters in keys.
+        slug() { printf '%s' "$1" | LC_ALL=C tr -cs 'a-zA-Z0-9' '-' | sed 's/^-*//; s/-*$//'; }
+        V=""
+        if [ -n "$VERSION" ] && [ "$VERSION" != "1" ]; then V="v$(slug "$VERSION")-"; fi
+        PREFIX="generic-${V}$(slug "$WORKFLOW")-$(slug "$JOB")-$OS-$ARCH-"
+        echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+        echo "key=${PREFIX}$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
     - name: Generic cache (~/.cache)
       if: ${{ inputs.generic-cache == 'true' }}
-      uses: actions/cache@v6
+      # Referenced by full repo path for the same reason as the Docker
+      # cache stage below.
+      uses: mridang/action-runner-common/stages/path-cache@v1
       with:
-        path: |
+        name: generic
+        paths: |
           ~/.cache
           !~/.cache/go-build
           !~/.cache/golangci-lint
-        key: runner-common-cache-${{ runner.os }}
+        key: ${{ steps.generic-key.outputs.key }}
+        restore-keys: ${{ steps.generic-key.outputs.prefix }}
+        min-size: 1MiB
 
     - name: Cache extra paths
-      if: ${{ inputs.cache-paths != '' }}
+      id: path-cache
+      if: ${{ inputs.cache-paths != '' || inputs.caches != '' }}
       # Referenced by full repo path for the same reason as the Docker
       # cache stage below.
       uses: mridang/action-runner-common/stages/path-cache@v1
@@ -145,6 +197,15 @@ runs:
         paths: ${{ inputs.cache-paths }}
         key-files: ${{ inputs.cache-key-files }}
         read-only: ${{ inputs.cache-paths-read-only }}
+        caches: ${{ inputs.caches }}
+
+    - name: Cache extra paths, save on failure
+      # Only a group that sets save-on-failure needs this stage, because a
+      # post step that runs on success cannot also run when the job fails.
+      if: ${{ contains(inputs.caches, 'save-on-failure') }}
+      uses: mridang/action-runner-common/stages/path-cache-always@v1
+      with:
+        groups: ${{ steps.path-cache.outputs.groups }}
 
     - name: Resolve Docker cache key
       if: ${{ inputs.docker-cache == 'true' }}

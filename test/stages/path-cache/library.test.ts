@@ -1,22 +1,24 @@
 /**
  * @file Tests for the helpers in stages/path-cache/src/library.ts.
  */
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from '@jest/globals';
 import {
   anchorGlob,
-  buildKeys,
-  existingDirectories,
   expandHome,
+  expandPattern,
+  expandPatterns,
   hashKeyFiles,
   parseList,
+  parseSize,
+  slugify,
+  totalSize,
 } from '../../../stages/path-cache/src/library.js';
 
 const COMMA_OR_LINE = /[\n,]+/u;
-const KEY_FORMAT = /^path-cache-Linux-[0-9a-f]{8}-f{32}$/u;
-const STATIC_SUFFIX = /-static$/u;
+const PATH_ORDER = new Intl.Collator('en');
 const SHA256 = /^[0-9a-f]{64}$/u;
 
 describe('parseList()', () => {
@@ -73,33 +75,36 @@ describe('expandHome()', () => {
   });
 });
 
-describe('buildKeys()', () => {
-  test('puts the OS, the path hash and the file hash in the key', () => {
-    const keys = buildKeys('Linux', ['/a'], 'f'.repeat(64));
-    expect(keys.primary).toMatch(KEY_FORMAT);
-  });
-
-  test('falls back to the same prefix without the file hash', () => {
-    const keys = buildKeys('Linux', ['/a'], 'abc');
-    expect(keys.restore).toEqual([keys.primary.slice(0, -'abc'.length)]);
-  });
-
-  test('uses a static suffix when there is no file hash', () => {
-    expect(buildKeys('macOS', ['/a'], '').primary).toMatch(STATIC_SUFFIX);
-  });
-
-  test('differs per path list and ignores path order', () => {
-    const one = buildKeys('Linux', ['/a'], 'x').primary;
-    const two = buildKeys('Linux', ['/a', '/b'], 'x').primary;
-    const swapped = buildKeys('Linux', ['/b', '/a'], 'x').primary;
-    expect(one).not.toBe(two);
-    expect(two).toBe(swapped);
-  });
-
-  test('differs per runner OS', () => {
-    expect(buildKeys('Linux', ['/a'], 'x').primary).not.toBe(
-      buildKeys('Windows', ['/a'], 'x').primary,
+describe('expandPattern()', () => {
+  test('expands ~ in includes and excludes', () => {
+    expect(expandPattern('~/.cache', '/h')).toBe(path.join('/h', '.cache'));
+    expect(expandPattern('!~/.cache/go-build', '/h')).toBe(
+      `!${path.join('/h', '.cache', 'go-build')}`,
     );
+  });
+
+  test('leaves globs alone', () => {
+    expect(expandPattern('/a/**/b', '/h')).toBe('/a/**/b');
+  });
+});
+
+describe('parseSize()', () => {
+  test('reads bytes and units', () => {
+    expect(parseSize('1048576')).toBe(1_048_576);
+    expect(parseSize('1MiB')).toBe(1_048_576);
+    expect(parseSize('2 kb')).toBe(2048);
+    expect(parseSize('1.5g')).toBe(1_610_612_736);
+  });
+
+  test('treats empty or invalid text as no minimum', () => {
+    expect(parseSize('')).toBe(0);
+    expect(parseSize('big')).toBe(0);
+  });
+});
+
+describe('slugify()', () => {
+  test('replaces unsafe characters with a dash', () => {
+    expect(slugify('CI — Build & Test')).toBe('CI-Build-Test');
   });
 });
 
@@ -128,9 +133,62 @@ describe('with files on disk', () => {
     expect(await hashKeyFiles(['nothing-here.xml'], dir)).toBe('');
   });
 
-  test('existingDirectories() keeps only directories that exist', async () => {
-    const missing = path.join(dir, 'missing');
-    const file = path.join(dir, 'pom.xml');
-    expect(await existingDirectories([dir, missing, file])).toEqual([dir]);
+  test('expandPatterns() matches a bare directory and its contents', async () => {
+    const sub = path.join(dir, 'cache');
+    await mkdir(path.join(sub, 'a'), { recursive: true });
+    await writeFile(path.join(sub, 'a', 'x.bin'), 'x');
+    const matched = await expandPatterns([sub]);
+    expect(matched).toContain(path.join(sub, 'a', 'x.bin'));
+  });
+
+  test('expandPatterns() supports * and ** globs', async () => {
+    const sub = path.join(dir, 'globs');
+    await mkdir(path.join(sub, 'deep', 'er'), { recursive: true });
+    await writeFile(path.join(sub, 'one.jar'), '1');
+    await writeFile(path.join(sub, 'deep', 'er', 'two.jar'), '2');
+    await writeFile(path.join(sub, 'deep', 'er', 'two.txt'), '3');
+    const matched = await expandPatterns([`${sub}/**/*.jar`]);
+    expect(matched.toSorted(PATH_ORDER.compare)).toEqual([
+      path.join(sub, 'deep', 'er', 'two.jar'),
+      path.join(sub, 'one.jar'),
+    ]);
+  });
+
+  test('expandPatterns() applies ! excludes in order', async () => {
+    const sub = path.join(dir, 'excl');
+    await mkdir(path.join(sub, 'keep'), { recursive: true });
+    await mkdir(path.join(sub, 'doc'), { recursive: true });
+    await writeFile(path.join(sub, 'keep', 'k.txt'), 'k');
+    await writeFile(path.join(sub, 'doc', 'd.txt'), 'd');
+    const matched = await expandPatterns([sub, `!${sub}/doc`]);
+    expect(matched).toContain(path.join(sub, 'keep', 'k.txt'));
+    expect(matched.some((entry) => entry.includes(`${path.sep}doc`))).toBe(
+      false,
+    );
+  });
+
+  test('expandPatterns() is empty for a missing path or only excludes', async () => {
+    expect(await expandPatterns([path.join(dir, 'missing')])).toEqual([]);
+    expect(await expandPatterns([`!${dir}`])).toEqual([]);
+  });
+
+  test('hashKeyFiles() honours a ! exclude', async () => {
+    await writeFile(path.join(dir, 'a.lock'), 'a');
+    await writeFile(path.join(dir, 'b.lock'), 'b');
+    const both = await hashKeyFiles(['*.lock'], dir);
+    const one = await hashKeyFiles(['*.lock', '!b.lock'], dir);
+    const only = await hashKeyFiles(['a.lock'], dir);
+    expect(one).not.toBe(both);
+    expect(one).toBe(only);
+  });
+
+  test('totalSize() adds up regular files only', async () => {
+    const sub = path.join(dir, 'size');
+    await mkdir(sub, { recursive: true });
+    await writeFile(path.join(sub, 'a'), '12345');
+    await writeFile(path.join(sub, 'b'), '123');
+    const matched = await expandPatterns([sub]);
+    expect(await totalSize(matched)).toBe(8);
+    expect(await totalSize([path.join(sub, 'gone')])).toBe(0);
   });
 });

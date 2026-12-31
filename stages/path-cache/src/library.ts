@@ -2,34 +2,14 @@
  * @file Helpers for the path-cache stage. They parse the input lists, build
  * the cache keys and find the directories that exist on the runner.
  */
-import { createHash } from 'node:crypto';
-import { realpath, stat } from 'node:fs/promises';
+import { lstat, realpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { warning } from '@actions/core';
-import { hashFiles } from '@actions/glob';
-
-/** State keys used to pass data from main.ts to post.ts. */
-export const STATE = {
-  KEY: 'cache-key',
-  HIT: 'cache-hit',
-  /** JSON list of the directories to save. */
-  PATHS: 'cache-paths',
-} as const;
+import { create, hashFiles } from '@actions/glob';
 
 /** Splits the paths input into lines. */
 const LINE_BREAK = /\r?\n/u;
-
-/** Orders paths the same way on every runner. */
-const PATH_ORDER = new Intl.Collator('en');
-
-/** The cache keys of one run. */
-export interface CacheKeys {
-  /** The exact key, saved at the end of the job. */
-  primary: string;
-  /** Prefixes tried in order when the exact key is missing. */
-  restore: string[];
-}
 
 /**
  * Splits an input into trimmed, non-empty entries.
@@ -63,32 +43,6 @@ export function expandHome(entry: string, home: string = os.homedir()): string {
     return path.join(home, entry.slice(2));
   }
   return entry;
-}
-
-/**
- * Builds the primary key and the restore keys. The path list is hashed into
- * the key so that jobs that cache different directories never share an entry.
- * @param runnerOs - The runner operating system, such as Linux.
- * @param paths - The expanded directories to cache.
- * @param filesHash - The hash of the key files, or an empty string.
- * @returns The primary key and the restore-key prefixes.
- * @example
- * buildKeys('Linux', ['/home/runner/.gradle'], 'abc');
- */
-export function buildKeys(
-  runnerOs: string,
-  paths: string[],
-  filesHash: string,
-): CacheKeys {
-  const pathsHash = createHash('sha256')
-    .update(paths.toSorted(PATH_ORDER.compare).join('\n'))
-    .digest('hex')
-    .slice(0, 8);
-  const prefix = `path-cache-${runnerOs}-${pathsHash}-`;
-  return {
-    primary: `${prefix}${filesHash ? filesHash.slice(0, 32) : 'static'}`,
-    restore: [prefix],
-  };
 }
 
 /**
@@ -138,22 +92,104 @@ export async function hashKeyFiles(
 }
 
 /**
- * Keeps the directories that exist.
- * @param paths - The expanded directories.
- * @returns The subset that exists and is a directory.
+ * Replaces a leading ~ in a path pattern, keeping a leading ! (exclude).
+ * @param entry - A path pattern as the workflow wrote it.
+ * @param home - The home directory.
+ * @returns The pattern with the home directory spelled out.
  * @example
- * await existingDirectories(['/home/runner/.gradle']);
+ * expandPattern('!~/.cache/go-build', '/home/runner');
  */
-export async function existingDirectories(paths: string[]): Promise<string[]> {
-  const checks = await Promise.all(
-    paths.map(async (entry) => {
+export function expandPattern(
+  entry: string,
+  home: string = os.homedir(),
+): string {
+  return entry.startsWith('!')
+    ? `!${expandHome(entry.slice(1).trim(), home)}`
+    : expandHome(entry, home);
+}
+
+/**
+ * Expands path patterns into the files and directories they match. The
+ * patterns apply in order and a leading ! removes what it matches. A bare
+ * directory matches its contents. Symbolic links are not followed.
+ * @param patterns - Path patterns with ~ already expanded.
+ * @returns The matched paths, or an empty list when nothing matches.
+ * @example
+ * await expandPatterns(['/home/runner/.m2/**', '!/home/runner/.m2/tmp']);
+ */
+export async function expandPatterns(patterns: string[]): Promise<string[]> {
+  if (!patterns.some((entry) => !entry.startsWith('!'))) {
+    return [];
+  }
+  const globber = await create(patterns.join('\n'), {
+    followSymbolicLinks: false,
+    matchDirectories: true,
+  });
+  return globber.glob();
+}
+
+/**
+ * Adds up the size of the regular files in a list of paths.
+ * @param matched - Paths from expandPatterns.
+ * @returns The total size in bytes. Entries that vanish are counted as zero.
+ * @example
+ * await totalSize(['/home/runner/.m2/a.jar']);
+ */
+export async function totalSize(matched: string[]): Promise<number> {
+  const sizes = await Promise.all(
+    matched.map(async (entry) => {
       try {
-        const info = await stat(entry);
-        return info.isDirectory();
+        const info = await lstat(entry);
+        return info.isFile() ? info.size : 0;
       } catch {
-        return false;
+        return 0;
       }
     }),
   );
-  return paths.filter((_, index) => checks[index]);
+  return sizes.reduce((sum, size) => sum + size, 0);
+}
+
+/** A size such as 10, 10kb, 1.5MiB or 2g. */
+const SIZE_FORMAT = /^(\d+(?:\.\d+)?)\s*([kmg]?)i?b?$/iu;
+
+/** The multiplier of each size unit. */
+const SIZE_UNITS = new Map([
+  ['', 1],
+  ['k', 1024],
+  ['m', 1024 ** 2],
+  ['g', 1024 ** 3],
+]);
+
+/**
+ * Parses a size into bytes. Units are powers of 1024.
+ * @param input - A size such as 1048576, 10kb or 1.5MiB.
+ * @returns The size in bytes, or 0 when the text is empty or invalid.
+ * @example
+ * parseSize('10MB');
+ */
+export function parseSize(input: string): number {
+  const found = SIZE_FORMAT.exec(input.trim());
+  if (!found) {
+    return 0;
+  }
+  const unit = SIZE_UNITS.get(found[2].toLowerCase()) ?? 1;
+  return Math.floor(Number(found[1]) * unit);
+}
+
+/** A dash at the start or at the end of a slug. */
+const LEADING_DASH = /^-/u;
+const TRAILING_DASH = /-$/u;
+
+/**
+ * Turns text into a string that is safe inside a cache key.
+ * @param text - Any text, such as a workflow name.
+ * @returns The text with every run of other characters replaced by a dash.
+ * @example
+ * slugify('CI — Build & Test');
+ */
+export function slugify(text: string): string {
+  return text
+    .replaceAll(/[^a-zA-Z0-9._]+/gu, '-')
+    .replace(LEADING_DASH, '')
+    .replace(TRAILING_DASH, '');
 }
