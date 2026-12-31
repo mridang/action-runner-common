@@ -1,0 +1,19 @@
+name: Path cache, save on failure (internal)
+
+description: >
+  Internal stage of mridang/action-runner-common. Saves the cache groups that
+  set save-on-failure, at the end of the job and also when the job failed.
+  Intended to be called only by the root composite after the path-cache stage;
+  its inputs are not part of the action's public contract.
+
+inputs:
+  groups:
+    description: >
+      The groups output of the path-cache stage.
+    required: true
+
+runs:
+  using: node24
+  main: dist/main.cjs
+  post: dist/post.cjs
+  post-if: always()

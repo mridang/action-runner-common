@@ -148,6 +148,16 @@ const buildConfigs = (configOverrides = {}) => [
     'stages/path-cache/dist/post.cjs',
     configOverrides,
   ),
+  makeConfig(
+    'stages/path-cache-always/src/main.ts',
+    'stages/path-cache-always/dist/main.cjs',
+    configOverrides,
+  ),
+  makeConfig(
+    'stages/path-cache-always/src/post.ts',
+    'stages/path-cache-always/dist/post.cjs',
+    configOverrides,
+  ),
 ];
 
 export default buildConfigs;
