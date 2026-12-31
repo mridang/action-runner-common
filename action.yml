@@ -183,6 +183,8 @@ runs:
           ~/.cache
           !~/.cache/go-build
           !~/.cache/golangci-lint
+        claimed-paths: ${{ inputs.cache-paths }}
+        claimed-caches: ${{ inputs.caches }}
         key: ${{ steps.generic-key.outputs.key }}
         restore-keys: ${{ steps.generic-key.outputs.prefix }}
         min-size: 1MiB

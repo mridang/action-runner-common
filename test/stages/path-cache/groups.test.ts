@@ -4,6 +4,7 @@
 import { describe, expect, test } from '@jest/globals';
 import {
   buildGroupKeys,
+  claimedExclusions,
   collectGroups,
   legacyGroup,
   parseCaches,
@@ -223,5 +224,46 @@ describe('buildGroupKeys()', () => {
     expect(buildGroupKeys(group(), 'Linux', 'X64', HASH)).toEqual(
       buildGroupKeys(group(), 'Linux', 'X64', HASH),
     );
+  });
+});
+
+describe('claimedExclusions()', () => {
+  const legacy = {
+    name: 'default',
+    paths: '',
+    keyFiles: '',
+    readOnly: 'false',
+    key: '',
+    restoreKeys: '',
+    version: '1',
+    minSize: '',
+  };
+
+  test('turns every include of every group into an exclusion', () => {
+    const caches = [
+      '- name: go',
+      '  paths:',
+      '    - ~/.cache/openapi-gen/go*',
+      '- name: rust',
+      '  paths: [~/.cache/openapi-gen/rust, "!~/.cache/openapi-gen/rust/doc"]',
+    ].join('\n');
+    expect(claimedExclusions(legacy, caches, '/home/runner')).toEqual([
+      '!/home/runner/.cache/openapi-gen/go*',
+      '!/home/runner/.cache/openapi-gen/rust',
+    ]);
+  });
+
+  test('includes the paths of the legacy group', () => {
+    expect(
+      claimedExclusions(
+        { ...legacy, paths: '~/.gradle/caches' },
+        '',
+        '/home/runner',
+      ),
+    ).toEqual(['!/home/runner/.gradle/caches']);
+  });
+
+  test('gives nothing when no group is declared', () => {
+    expect(claimedExclusions(legacy, '', '/home/runner')).toEqual([]);
   });
 });
